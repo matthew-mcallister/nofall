@@ -1,28 +1,49 @@
-﻿using Vintagestory.API.Client;
-using Vintagestory.API.Server;
-using Vintagestory.API.Config;
+﻿using Vintagestory.API.Server;
 using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
 
 namespace NoFall;
 
 public class NoFallModSystem : ModSystem
 {
-
-    // Called on server and client
-    // Useful for registering block/entity classes on both sides
-    public override void Start(ICoreAPI api)
-    {
-        Mod.Logger.Notification("Hello from template mod: " + api.Side);
-    }
+    private ICoreServerAPI? sapi;
 
     public override void StartServerSide(ICoreServerAPI api)
     {
-        Mod.Logger.Notification("Hello from template mod server side: " + Lang.Get("nofall:hello"));
+        sapi = api;
+
+        // Apply to new spawns and to entities loaded from save
+        sapi.Event.OnEntitySpawn += OnEntityReady;
+        sapi.Event.OnEntityLoaded += OnEntityReady;
+
+        // Optional: also apply to all entities currently in memory after world is ready
+        // to catch anything created before this mod loaded during server boot.
+        sapi.Event.SaveGameLoaded += () =>
+        {
+            foreach (var ent in sapi.World.LoadedEntities.Values)
+            {
+                OnEntityReady(ent);
+            }
+        };
     }
 
-    public override void StartClientSide(ICoreClientAPI api)
+    public override void Dispose()
     {
-        Mod.Logger.Notification("Hello from template mod client side: " + Lang.Get("nofall:hello"));
+        if (sapi != null)
+        {
+            sapi.Event.OnEntitySpawn -= OnEntityReady;
+            sapi.Event.OnEntityLoaded -= OnEntityReady;
+        }
     }
 
+    private void OnEntityReady(Entity entity)
+    {
+        if (entity == null) return;
+
+        // Preserve normal behavior for players
+        if (entity is EntityPlayer) return;
+
+        // Prevent this entity’s collisions from triggering neighbor updates (e.g., unstable block falling)
+        entity.ImpactBlockUpdateChance = 0f;
+    }
 }
